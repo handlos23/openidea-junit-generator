@@ -307,6 +307,23 @@ public class UserService {
     }
 
     #[test]
+    fn generate_command_emits_parameterless_tests_for_parameterized_methods() {
+        let host = MockHost::install().with_capabilities(&["editor.read", "storage"]);
+        let src = "package com.example;\npublic class MathUtil {\n    public int twice(int value) { return value * 2; }\n}";
+        host.open_editor("/p/MathUtil.java", "java", src, &[]);
+        let mut plugin = JunitGenerator;
+        plugin
+            .run_command("generate", &host.invocation(), None)
+            .unwrap();
+        let reply: Value = serde_json::from_str(&host.view_messages().pop().unwrap().1).unwrap();
+        let content = reply["content"].as_str().unwrap();
+        assert!(content.contains("void shouldTwice()"), "{content}");
+        assert!(!content.contains("shouldTwice(int"), "{content}");
+        assert!(content.contains("// int value = 0;"), "{content}");
+        assert!(!content.contains("org.mockito"), "{content}");
+    }
+
+    #[test]
     fn generate_rejects_non_java_editor() {
         let host = MockHost::install().with_capabilities(&["editor.read"]);
         host.open_editor("/p/notes.txt", "plaintext", java_sample(), &[]);

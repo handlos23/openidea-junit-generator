@@ -540,60 +540,93 @@ fn upper_first(s: &str) -> String {
     }
 }
 
+/// A harmless placeholder value for a Given-clause sample declaration.
+fn sample_value(java_type: &str) -> &'static str {
+    match java_type {
+        "byte" | "short" | "int" | "long" => "0",
+        "float" => "0.0f",
+        "double" => "0.0",
+        "boolean" => "false",
+        "char" => "'x'",
+        _ => "null",
+    }
+}
+
 /// Generate a JUnit 5 + Mockito test skeleton for a parsed class.
+///
+/// `@Test` methods are always parameterless: JUnit Jupiter has no
+/// ParameterResolver for arbitrary production parameters, so a stub that
+/// copies them into the signature fails before its body runs. Sample inputs
+/// are instead emitted as commented declarations in the Given section.
+/// Mockito imports and annotations are emitted together, only when the class
+/// actually has collaborators to mock.
 pub fn generate_test(class: &JavaClass) -> String {
     let test_class = format!("{}Test", class.name);
+    let subject = lower_first(&class.name);
+    let has_mocks = !class.collaborators.is_empty();
     let mut out = String::new();
     if !class.package.is_empty() {
         out.push_str(&format!("package {};\n\n", class.package));
     }
     out.push_str("import org.junit.jupiter.api.Test;\n");
-    out.push_str("import org.junit.jupiter.api.extension.ExtendWith;\n");
-    if !class.collaborators.is_empty() {
+    if has_mocks {
+        out.push_str("import org.junit.jupiter.api.extension.ExtendWith;\n");
         out.push_str("import org.mockito.InjectMocks;\n");
         out.push_str("import org.mockito.Mock;\n");
         out.push_str("import org.mockito.junit.jupiter.MockitoExtension;\n");
     }
     out.push_str("\nimport static org.junit.jupiter.api.Assertions.*;\n");
-    if !class.collaborators.is_empty() {
+    if has_mocks {
         out.push_str("import static org.mockito.Mockito.*;\n");
     }
     out.push('\n');
-    if !class.collaborators.is_empty() {
+    if has_mocks {
         out.push_str("@ExtendWith(MockitoExtension.class)\n");
     }
     out.push_str(&format!("class {} {{\n\n", test_class));
-    for c in &class.collaborators {
+    if has_mocks {
+        for c in &class.collaborators {
+            out.push_str(&format!(
+                "    @Mock\n    private {} {};\n\n",
+                c.type_name, c.name
+            ));
+        }
         out.push_str(&format!(
-            "    @Mock\n    private {} {};\n\n",
-            c.type_name, c.name
+            "    @InjectMocks\n    private {} {};\n",
+            class.name, subject
         ));
     }
-    out.push_str(&format!(
-        "    @InjectMocks\n    private {} {};\n",
-        class.name,
-        lower_first(&class.name)
-    ));
     for method in &class.methods {
         out.push_str("\n    @Test\n");
-        out.push_str(&format!("    void should{}(\n", upper_first(&method.name)));
-        for (i, p) in method.params.iter().enumerate() {
-            let comma = if i + 1 < method.params.len() { "," } else { "" };
-            out.push_str(&format!("        {} {}{}\n", p.type_name, p.name, comma));
+        out.push_str(&format!(
+            "    void should{}() {{\n",
+            upper_first(&method.name)
+        ));
+        out.push_str("        // Given\n");
+        for p in &method.params {
+            out.push_str(&format!(
+                "        // {} {} = {};\n",
+                p.type_name,
+                p.name,
+                sample_value(&p.type_name)
+            ));
         }
-        out.push_str("    ) {\n");
-        out.push_str("        // Given\n\n");
-        out.push_str("        // When\n\n");
-        out.push_str("        // Then\n");
+        out.push_str("\n        // When\n\n        // Then\n");
         if method.return_type != "void" {
             out.push_str("        // assertNotNull(result);\n");
         }
         out.push_str("    }\n");
     }
     if class.methods.is_empty() {
-        out.push_str(
-            "\n    @Test\n    void contextLoads() {\n        assertNotNull(sut);\n    }\n",
-        );
+        if has_mocks {
+            out.push_str(&format!(
+                "\n    @Test\n    void contextLoads() {{\n        assertNotNull({subject});\n    }}\n"
+            ));
+        } else {
+            out.push_str(
+                "\n    @Test\n    void contextLoads() {\n        assertTrue(true);\n    }\n",
+            );
+        }
     }
     out.push_str("}\n");
     out
@@ -697,5 +730,74 @@ public class UserService {
         assert_eq!(params.len(), 2);
         assert_eq!(params[0].name, "map");
         assert_eq!(params[0].type_name, "Map");
+    }
+
+    #[test]
+    fn parameterized_method_generates_parameterless_test_with_given_samples() {
+        let src = "package com.example;\npublic class MathUtil {\n    public int twice(int value) { return value * 2; }\n    public void now() { }\n}";
+        let class = parse_class(src).unwrap();
+        let out = generate_test(&class);
+        // The exact defect from review: shouldTwice(int value) must not appear.
+        assert!(out.contains("void shouldTwice()"), "{out}");
+        assert!(
+            !out.contains("void shouldTwice(") || out.contains("void shouldTwice()"),
+            "{out}"
+        );
+        assert!(!out.contains("shouldTwice(int"), "{out}");
+        assert!(!out.contains("shouldNow(int"), "{out}");
+        assert!(out.contains("void shouldNow()"), "{out}");
+        // Sample input goes into the Given section as a commented declaration.
+        assert!(out.contains("// int value = 0;"), "{out}");
+    }
+
+    #[test]
+    fn class_without_collaborators_has_no_mockito_imports_or_annotations() {
+        let src = "package com.example;\npublic class MathUtil {\n    public int twice(int value) { return value * 2; }\n}";
+        let class = parse_class(src).unwrap();
+        assert!(class.collaborators.is_empty());
+        let out = generate_test(&class);
+        assert!(!out.contains("org.mockito"), "{out}");
+        assert!(!out.contains("@InjectMocks"), "{out}");
+        assert!(!out.contains("@ExtendWith"), "{out}");
+        assert!(!out.contains("MockitoExtension"), "{out}");
+    }
+
+    #[test]
+    fn context_loads_never_references_an_undeclared_subject_field() {
+        // No collaborators and no methods: the fallback test must use an
+        // always-available assertion, not the previous undeclared `sut` name.
+        let plain = generate_test(&parse_class("package p;\npublic class Empty { }").unwrap());
+        assert!(plain.contains("assertTrue(true);"), "{plain}");
+        assert!(!plain.contains("sut"), "{plain}");
+
+        // With collaborators but no methods: subject field exists, so it is
+        // referenced by its real lower-camel name.
+        let with_mock = generate_test(
+            &parse_class("package p;\npublic class Service { private Repo repo; }").unwrap(),
+        );
+        assert!(with_mock.contains("assertNotNull(service);"), "{with_mock}");
+        assert!(!with_mock.contains("assertNotNull(sut);"), "{with_mock}");
+    }
+
+    #[test]
+    fn class_with_collaborators_pairs_mockito_imports_with_annotations() {
+        let src = r#"
+package com.example;
+public class UserService {
+    private final UserRepository userRepository;
+    public User findById(Long id) { return null; }
+}
+"#;
+        let class = parse_class(src).unwrap();
+        let out = generate_test(&class);
+        assert!(out.contains("import org.mockito.InjectMocks;"), "{out}");
+        assert!(out.contains("import org.mockito.Mock;"), "{out}");
+        assert!(
+            out.contains("import org.mockito.junit.jupiter.MockitoExtension;"),
+            "{out}"
+        );
+        assert!(out.contains("@InjectMocks"), "{out}");
+        assert!(out.contains("@Mock"), "{out}");
+        assert!(out.contains("@ExtendWith(MockitoExtension.class)"), "{out}");
     }
 }
