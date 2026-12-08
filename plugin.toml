@@ -1,0 +1,48 @@
+id = "handlos23.junit-generator"
+name = "JUnit Generator"
+version = "0.1.0"
+description = """JUnit Generator turns the Java class in the active editor into a JUnit 5 + Mockito test skeleton, entirely inside OpenIDEA.
+
+- Generate a test skeleton from the focused Java class with one command or a right-click in the editor
+- Detect the package, class name, collaborator fields and constructor dependencies
+- Create a @Test stub for each public method, with Given/When/Then sections and @Mock / @InjectMocks wiring
+- Copy the generated test to the clipboard or save it into the project's src/test/java tree
+- Never overwrite an existing test file
+- English and Chinese interface
+- Pure local generation: no source code is sent to any network service"""
+authors = ["handlos23"]
+license = "MIT"
+change-notes = """0.1.0 — Initial release: JUnit 5 + Mockito skeleton generation from the active Java class, copy and save actions, English/Chinese interface."""
+categories = ["tools"]
+icon = "icon.svg"
+engines.openidea = "^1.4"
+wasm = "dist/plugin.wasm"
+activation = ["on-view:junit-generator", "on-command:*"]
+
+[capabilities]
+required = ["storage", "editor.read", "project.read", "project.write", "clipboard"]
+
+[[contributes.views]]
+id = "junit-generator"
+title = "JUnit Generator"
+icon = "icon.svg"
+location = "right"
+
+[[contributes.commands]]
+id = "open"
+title = "JUnit Generator: Open"
+category = "JUnit Generator"
+
+[[contributes.commands]]
+id = "generate"
+title = "JUnit Generator: Generate Test from Editor"
+category = "JUnit Generator"
+
+[[contributes.menus]]
+menu = "editor.context"
+command = "generate"
+when = "editorLangId == java"
+
+[[contributes.menus]]
+menu = "tools"
+command = "open"

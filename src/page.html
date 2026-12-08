@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  :root[data-theme="light"] { color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: transparent; }
+  body {
+    color: var(--openidea-fg, #ddd);
+    font: 12px/1.5 var(--openidea-font-ui, system-ui, sans-serif);
+    padding: 8px;
+  }
+  button {
+    border: 1px solid var(--openidea-border, #555);
+    border-radius: 5px;
+    background: var(--openidea-bg-input, #333);
+    color: var(--openidea-fg-strong, #fff);
+    padding: 5px 10px;
+    cursor: pointer;
+  }
+  button:hover { background: var(--openidea-bg-hover, #444); }
+  button:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--openidea-focus-ring, #4b8bff);
+    outline-offset: 1px;
+  }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .bar .spacer { flex: 1; }
+  label { font-size: 11px; color: var(--openidea-fg-muted, #aaa); }
+  input[type="text"] {
+    padding: 4px 8px;
+    border: 1px solid var(--openidea-border, #555);
+    border-radius: 5px;
+    background: var(--openidea-bg-input, #333);
+    color: var(--openidea-fg-strong, #fff);
+    font: 12px/1.5 var(--openidea-font-mono, ui-monospace, monospace);
+  }
+  #fileName { min-width: 180px; }
+  textarea {
+    width: 100%;
+    min-height: 220px;
+    resize: vertical;
+    padding: 8px;
+    border: 1px solid var(--openidea-border, #555);
+    border-radius: 6px;
+    background: var(--openidea-bg-input, #333);
+    color: var(--openidea-fg-strong, #fff);
+    font: 12px/1.55 var(--openidea-font-mono, ui-monospace, monospace);
+    tab-size: 4;
+  }
+  select {
+    border: 1px solid var(--openidea-border, #555);
+    border-radius: 5px;
+    background: var(--openidea-bg-input, #333);
+    color: var(--openidea-fg-strong, #fff);
+    padding: 3px 6px;
+  }
+  .status { font-size: 11px; color: var(--openidea-fg-muted, #aaa); margin-top: 6px; }
+  .status[data-error="true"] { color: var(--openidea-error-fg, #ff8080); }
+  .hint { margin: 6px 0 0; font-size: 11px; color: var(--openidea-fg-muted, #aaa); }
+  code { font-family: var(--openidea-font-mono, ui-monospace, monospace); }
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="generate" title="Ctrl+Enter">Generate from editor / 从编辑器生成</button>
+  <button id="copy">Copy / 复制</button>
+  <button id="save">Save to project / 保存到项目</button>
+  <span class="spacer"></span>
+  <label for="language">Language</label>
+  <select id="language">
+    <option value="en">English</option>
+    <option value="zh">中文</option>
+  </select>
+</div>
+<div class="bar">
+  <label for="fileName">File / 文件名</label>
+  <input type="text" id="fileName" placeholder="UserServiceTest.java">
+  <label for="package">Package / 包名</label>
+  <input type="text" id="package" placeholder="com.example">
+</div>
+<textarea id="output" spellcheck="false" placeholder="Open a Java file, then click Generate from editor. / 打开 Java 文件后点击「从编辑器生成」。"></textarea>
+<p class="status" id="status"></p>
+<p class="hint" id="hint"></p>
+<script>
+(function () {
+  "use strict";
+  const STRINGS = {
+    en: {
+      ready: "Ready. Open a Java class and generate a test skeleton.",
+      generated: "Test skeleton generated. Review the Given/When/Then stubs before saving.",
+      copied: "Copied to clipboard.",
+      saved: "Saved to the project.",
+      generating: "Generating from the active editor…",
+      noBridge: "OpenIDEA bridge is unavailable in this preview.",
+      noContent: "Nothing to copy or save. Generate a test first.",
+      enterFileName: "Enter a file name first.",
+      saveHint: "Right-click a Java file and choose Generate JUnit Test, or click the button above.",
+      generate: "Generate from editor",
+      copy: "Copy",
+      save: "Save to project",
+      fileName: "File",
+      package: "Package"
+    },
+    zh: {
+      ready: "就绪。打开一个 Java 类即可生成测试骨架。",
+      generated: "已生成测试骨架。保存前请补全 Given/When/Then 占位代码。",
+      copied: "已复制到剪贴板。",
+      saved: "已保存到项目。",
+      generating: "正在从当前编辑器生成…",
+      noBridge: "此预览中无法使用 OpenIDEA 桥接。",
+      noContent: "没有可复制或保存的内容，请先生成测试。",
+      enterFileName: "请先填写文件名。",
+      saveHint: "右键 Java 文件选择「生成 JUnit 测试」，或点击上方按钮。",
+      generate: "从编辑器生成",
+      copy: "复制",
+      save: "保存到项目",
+      fileName: "文件名",
+      package: "包名"
+    }
+  };
+  let lang = "en";
+  const byId = (id) => document.getElementById(id);
+  const output = byId("output");
+  const fileName = byId("fileName");
+  const packageName = byId("package");
+  const status = byId("status");
+  const language = byId("language");
+
+  function t(key) { return STRINGS[lang][key] || key; }
+  function setStatus(text, isError) {
+    status.textContent = text;
+    status.setAttribute("data-error", isError ? "true" : "false");
+  }
+  function send(op, extra) {
+    if (!window.openidea || typeof window.openidea.postMessage !== "function") {
+      setStatus(t("noBridge"), true);
+      return;
+    }
+    const message = Object.assign({ op: op }, extra || {});
+    window.openidea.postMessage(JSON.stringify(message));
+  }
+  function applyLanguage() {
+    document.documentElement.lang = lang;
+    byId("generate").textContent = lang === "zh" ? STRINGS.zh.generate : STRINGS.en.generate;
+    byId("copy").textContent = lang === "zh" ? STRINGS.zh.copy : STRINGS.en.copy;
+    byId("save").textContent = lang === "zh" ? STRINGS.zh.save : STRINGS.en.save;
+    byId("hint").textContent = t("saveHint");
+  }
+  function applyState(message) {
+    if (typeof message.content === "string") output.value = message.content;
+    if (typeof message.testName === "string" && message.testName) fileName.value = message.testName;
+    if (typeof message.package === "string") packageName.value = message.package;
+  }
+  function handleMessage(raw) {
+    let message;
+    try { message = JSON.parse(raw); } catch (_) { return; }
+    if (message.op === "state") {
+      applyState(message);
+      setStatus(t("ready"), false);
+    } else if (message.op === "generated") {
+      applyState(message);
+      setStatus(t("generated"), false);
+    } else if (message.op === "copied") {
+      setStatus(t("copied"), false);
+    } else if (message.op === "saved") {
+      setStatus(t("saved") + " (" + message.path + ")", false);
+    } else if (message.op === "error") {
+      setStatus(message.error || "Error", true);
+    }
+  }
+  function doGenerate() {
+    setStatus(t("generating"), false);
+    send("generate", {});
+  }
+  function currentContent() {
+    if (!output.value.trim()) { setStatus(t("noContent"), true); return null; }
+    return output.value;
+  }
+  byId("generate").addEventListener("click", doGenerate);
+  byId("copy").addEventListener("click", function () {
+    const content = currentContent();
+    if (content !== null) send("copy", { text: content });
+  });
+  byId("save").addEventListener("click", function () {
+    const content = currentContent();
+    if (content === null) return;
+    if (!fileName.value.trim()) { setStatus(t("enterFileName"), true); return; }
+    send("save", { content: content, fileName: fileName.value.trim(), package: packageName.value.trim() });
+  });
+  language.addEventListener("change", function () { lang = language.value; applyLanguage(); });
+  output.addEventListener("keydown", function (event) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      doGenerate();
+    }
+  });
+  applyLanguage();
+  setStatus(t("ready"), false);
+  if (window.openidea && typeof window.openidea.onMessage === "function") {
+    window.openidea.onMessage(handleMessage);
+    send("init", {});
+  } else {
+    setStatus(t("noBridge"), true);
+  }
+})();
+</script>
+</body>
+</html>

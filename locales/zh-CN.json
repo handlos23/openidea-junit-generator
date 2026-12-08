@@ -1,0 +1,6 @@
+{
+  "JUnit Generator turns the Java class in the active editor into a JUnit 5 + Mockito test skeleton, entirely inside OpenIDEA.\n\n- Generate a test skeleton from the focused Java class with one command or a right-click in the editor\n- Detect the package, class name, collaborator fields and constructor dependencies\n- Create a @Test stub for each public method, with Given/When/Then sections and @Mock / @InjectMocks wiring\n- Copy the generated test to the clipboard or save it into the project's src/test/java tree\n- Never overwrite an existing test file\n- English and Chinese interface\n- Pure local generation: no source code is sent to any network service": "JUnit Generator 在 OpenIDEA 中把当前编辑器的 Java 类转换为 JUnit 5 + Mockito 测试骨架，全程本地完成。\n\n- 一条命令或编辑器右键即可从当前 Java 类生成测试骨架\n- 识别包名、类名、依赖字段和构造器注入依赖\n- 为每个 public 方法生成带 Given/When/Then 的 @Test 存根，并配置 @Mock / @InjectMocks\n- 复制生成的测试到剪贴板，或保存到项目的 src/test/java 目录\n- 绝不覆盖已存在的测试文件\n- 一个窗口内提供中英文界面\n- 纯本地生成：源码不会发送到任何网络服务",
+  "0.1.0 — Initial release: JUnit 5 + Mockito skeleton generation from the active Java class, copy and save actions, English/Chinese interface.": "0.1.0 — 首个版本：从当前 Java 类生成 JUnit 5 + Mockito 骨架，支持复制与保存，提供中英文界面。",
+  "JUnit Generator: Open": "JUnit Generator：打开",
+  "JUnit Generator: Generate Test from Editor": "JUnit Generator：从编辑器生成测试"
+}
